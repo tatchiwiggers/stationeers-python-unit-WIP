@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>SmokeTest</AssemblyName>
+  </PropertyGroup>
+  <!-- Only the game-independent interpreter sources. -->
+  <ItemGroup>
+    <Compile Include="..\..\src\PythonUnit\Py\*.cs" />
+  </ItemGroup>
+</Project>

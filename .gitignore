@@ -1,0 +1,19 @@
+# Build output
+bin/
+obj/
+
+# Local machine-specific overrides (paths to the game install)
+Directory.Build.user.props
+
+# Never commit game assemblies or decompiled game code (standing rule)
+*.dll
+!mod/**/*.dll
+Managed/
+rocketstation_Data/
+
+# IDE / OS
+.vs/
+.idea/
+*.user
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+<Project>
+  <!-- Optional local overrides (git-ignored). -->
+  <Import Project="$(MSBuildThisFileDirectory)Directory.Build.user.props" Condition="Exists('$(MSBuildThisFileDirectory)Directory.Build.user.props')" />
+  <PropertyGroup>
+    <StationeersDir Condition="'$(StationeersDir)' == '' And '$(OS)' == 'Windows_NT'">C:\Program Files (x86)\Steam\steamapps\common\Stationeers</StationeersDir>
+    <StationeersDir Condition="'$(StationeersDir)' == ''">/mnt/c/Program Files (x86)/Steam/steamapps/common/Stationeers</StationeersDir>
+    <ManagedDir>$(StationeersDir)/rocketstation_Data/Managed</ManagedDir>
+    <!-- BepInEx + Harmony are referenced straight from the game's own install, so no libs fetch is needed. -->
+    <BepInExCore>$(StationeersDir)/BepInEx/core</BepInExCore>
+  </PropertyGroup>
+</Project>
