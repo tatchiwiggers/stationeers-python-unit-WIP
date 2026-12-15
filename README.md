@@ -83,6 +83,9 @@ More complete, copy-paste scripts live in [`examples/`](examples/) — including
 [`base_controller.py`](examples/base_controller.py), a solar-tracking / lights / heater controller that
 also shows off the editor's Python syntax highlighting.
 
+**Full language + device reference:** [`docs/SCRIPTING.md`](docs/SCRIPTING.md) — every supported
+operator, control-flow form, the device/batch/`mem` API, all builtins, limits, and what isn't supported.
+
 ## Build & deploy
 
 ```powershell
