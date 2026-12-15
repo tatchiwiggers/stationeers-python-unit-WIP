@@ -14,7 +14,8 @@ instead of IC10/MIPS. Last updated 2026-12-14.
    Python with **no `#python` marker needed** and never shows an error light.
 3. **Batch device access** (IC10 `sb`/`lb` equivalent) — `all(hash_or_name).Logic = value` writes to
    every matching device on the data network; reading averages them. Plus `count(x)` and `hash(x)`.
-4. **Editor de-reddening** — stops the IC laptop editor painting `#python` code red.
+4. **Editor syntax highlighting** — the IC laptop editor gives `#python` code real Python syntax
+   highlighting (keywords, builtins, device pins, strings, numbers, comments) instead of painting it red.
 
 ## Current status (2026-12-14)
 
@@ -28,6 +29,9 @@ instead of IC10/MIPS. Last updated 2026-12-14.
 - Compile-error suppression works (no red error light on the unit).
 - Batch **writes reach panels** — panels physically move when driven by `all(-539224550)…`.
 - Editor patch applies and the hook fires (`editor patch applied: Localization.ParseScript`).
+- **Python syntax highlighting in the editor** (confirmed 2026-12-15): keywords blue, builtins yellow,
+  device pins/batch teal, strings orange, numbers/comments green. Tokenizer in `EditorHook.Colorize`
+  emits TMP `<color=#…>` tags; falls back to plain non-red text if it ever throws.
 - Display names work (Stationpedia shows "Python Unit" + description, confirmed by screenshot).
 
 ### 🟡 Partial / needs calibration

@@ -7,11 +7,13 @@ using HarmonyLib;
 namespace PythonUnit
 {
     /// <summary>
-    /// Stops the in-game IC editor from painting Python code all red. The editor colours each
-    /// line via Localization.ParseScript / ParseScriptLine, which flags anything that isn't valid
-    /// IC10 as an error. When the edited script starts with "#python" we postfix those calls and
-    /// return the line as plain (escaped) text, so Python shows up without the red error styling.
-    /// Normal IC10 scripts are untouched.
+    /// Gives the in-game IC editor real Python syntax highlighting (instead of painting it all red).
+    /// The editor colours each line via Localization.ParseScript / ParseScriptLine, which flags
+    /// anything that isn't valid IC10 as an error. When the edited script starts with "#python" we
+    /// postfix those calls and return the line tokenised into TMP colour tags (keywords, builtins,
+    /// device pins, strings, numbers, comments). Normal IC10 scripts are untouched. This is
+    /// highlighting only - no linting/error-checking (the IC10 compile errors are suppressed
+    /// elsewhere by CompileHook). If the tokenizer ever throws, we fall back to plain, non-red text.
     /// </summary>
     public static class EditorHook
     {
@@ -82,13 +84,134 @@ namespace PythonUnit
                     UnityEngine.Debug.Log($"[PythonUnit] editor colorize: python={isPy} line=\"{__0}\"");
                 }
                 if (!isPy) return;
-                // Plain, un-highlighted: escape TMP markup chars so it renders literally, no red.
-                __result = Regex.Replace(__0 ?? string.Empty, "([<>])", "<noparse>$1</noparse>");
+                // Real Python syntax highlighting: tokenize and wrap tokens in TMP colour tags.
+                __result = Colorize(__0 ?? string.Empty);
             }
             catch (Exception e)
             {
                 if (_logged < 8) { _logged++; UnityEngine.Debug.LogWarning("[PythonUnit] editor colorize error: " + e.Message); }
+                // Fall back to plain (un-coloured but not red) so a tokenizer bug never breaks the editor.
+                try { __result = Regex.Replace(__0 ?? string.Empty, "([<>])", "<noparse>$1</noparse>"); } catch { }
             }
+        }
+
+        // ---- Python syntax highlighting (TMP rich text) --------------------------------------
+
+        // VS Code "Dark+" inspired palette.
+        const string CKeyword = "#569CD6"; // blue   - control / boolean keywords
+        const string CBuiltin = "#DCDCAA"; // yellow - builtin functions
+        const string CDevice  = "#4EC9B0"; // teal   - device pins / batch (d0..d5, db, mem, all...)
+        const string CString  = "#CE9178"; // orange - string literals
+        const string CNumber  = "#B5CEA8"; // green  - numbers
+        const string CComment = "#6A9955"; // green  - comments (incl. the #python marker line)
+        const string CText    = "#D4D4D4"; // light grey - identifiers / operators / default
+
+        static readonly System.Collections.Generic.HashSet<string> Keywords =
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
+            {
+                "and","or","not","if","elif","else","while","for","in","is","break","continue",
+                "pass","return","def","class","import","from","as","global","nonlocal","try",
+                "except","finally","raise","with","lambda","yield","True","False","None"
+            };
+
+        static readonly System.Collections.Generic.HashSet<string> Builtins =
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
+            {
+                "abs","min","max","round","floor","ceil","trunc","sqrt","pow","exp","log",
+                "sin","cos","tan","asin","acos","atan","atan2","int","float","bool","debug",
+                "pi","e","hash","count"
+            };
+
+        static readonly System.Collections.Generic.HashSet<string> Devices =
+            new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal)
+            {
+                "d0","d1","d2","d3","d4","d5","db","mem","all","batch"
+            };
+
+        /// <summary>Colourise a script (one or many lines). Each line is tokenised independently.</summary>
+        static string Colorize(string text)
+        {
+            var sb = new System.Text.StringBuilder(text.Length + 64);
+            string[] lines = text.Split('\n');
+            for (int li = 0; li < lines.Length; li++)
+            {
+                if (li > 0) sb.Append('\n');
+                ColorizeLine(lines[li], sb);
+            }
+            return sb.ToString();
+        }
+
+        static void ColorizeLine(string line, System.Text.StringBuilder sb)
+        {
+            int i = 0, n = line.Length;
+            while (i < n)
+            {
+                char c = line[i];
+
+                // whitespace (incl. a trailing '\r' from CRLF splits) - copy verbatim
+                if (c == ' ' || c == '\t' || c == '\r') { sb.Append(c); i++; continue; }
+
+                // comment to end of line (covers the leading "#python" marker too)
+                if (c == '#') { Wrap(sb, CComment, line.Substring(i)); break; }
+
+                // string literal (single line); keeps the quotes, handles backslash escapes
+                if (c == '"' || c == '\'')
+                {
+                    int start = i; char q = c; i++;
+                    while (i < n)
+                    {
+                        if (line[i] == '\\' && i + 1 < n) { i += 2; continue; }
+                        if (line[i] == q) { i++; break; }
+                        i++;
+                    }
+                    Wrap(sb, CString, line.Substring(start, i - start));
+                    continue;
+                }
+
+                // number (int/float, optional leading dot)
+                if (char.IsDigit(c) || (c == '.' && i + 1 < n && char.IsDigit(line[i + 1])))
+                {
+                    int start = i;
+                    while (i < n && (char.IsDigit(line[i]) || line[i] == '.' || line[i] == 'e' ||
+                                     line[i] == 'E' ||
+                                     ((line[i] == '+' || line[i] == '-') && i > start &&
+                                      (line[i - 1] == 'e' || line[i - 1] == 'E'))))
+                        i++;
+                    Wrap(sb, CNumber, line.Substring(start, i - start));
+                    continue;
+                }
+
+                // identifier / keyword / builtin / device
+                if (c == '_' || char.IsLetter(c))
+                {
+                    int start = i;
+                    while (i < n && (line[i] == '_' || char.IsLetterOrDigit(line[i]))) i++;
+                    string word = line.Substring(start, i - start);
+                    string color = Keywords.Contains(word) ? CKeyword
+                                 : Builtins.Contains(word) ? CBuiltin
+                                 : Devices.Contains(word) ? CDevice
+                                 : CText;
+                    Wrap(sb, color, word);
+                    continue;
+                }
+
+                // any operator / punctuation char - default colour, angle brackets escaped
+                Wrap(sb, CText, c.ToString());
+                i++;
+            }
+        }
+
+        /// <summary>Emit text wrapped in a TMP colour tag, escaping literal angle brackets.</summary>
+        static void Wrap(System.Text.StringBuilder sb, string color, string text)
+        {
+            sb.Append("<color=").Append(color).Append('>').Append(Esc(text)).Append("</color>");
+        }
+
+        /// <summary>Make '<' and '>' render literally in TMP (they'd otherwise look like tags).</summary>
+        static string Esc(string s)
+        {
+            if (s.IndexOf('<') < 0 && s.IndexOf('>') < 0) return s;
+            return s.Replace("<", "<noparse><</noparse>").Replace(">", "<noparse>></noparse>");
         }
     }
 }
