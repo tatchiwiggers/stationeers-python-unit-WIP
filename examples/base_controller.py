@@ -47,11 +47,11 @@ elif error > 0:
 
 # --- 4. a loop + math, just to show more tokens -----------
 avg = 0.0
-for i in range(panels):
+for i in range(int(panels)):
     avg = avg + 1
 power_pct = round(charge * 100, 1)
 reserve = max(0, min(100, power_pct))
-debug("battery " + str(reserve) + "%")
+debug(reserve)                  # battery %, prints to Player.log
 
 # persist a tick counter across runs
 mem['ticks'] = mem['ticks'] + 1
