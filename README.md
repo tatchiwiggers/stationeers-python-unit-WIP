@@ -78,6 +78,10 @@ mem['ticks'] = mem['ticks'] + 1
 db.Setting = mem['ticks']
 ```
 
+More complete, copy-paste scripts live in [`examples/`](examples/) — including
+[`base_controller.py`](examples/base_controller.py), a solar-tracking / lights / heater controller that
+also shows off the editor's Python syntax highlighting.
+
 ## Build & deploy
 
 ```powershell
