@@ -294,11 +294,14 @@ namespace PythonUnit.Py
             Globals["int"] = (Builtin)((a, ln) => Math.Truncate(Arg(a, 0, ln)));
             Globals["float"] = (Builtin)((a, ln) => Arg(a, 0, ln));
             Globals["bool"] = (Builtin)((a, ln) => Truthy(a.Count > 0 ? a[0] : null));
+            Globals["str"] = (Builtin)((a, ln) => a.Count > 0 ? Str(a[0]) : "");
             Globals["debug"] = (Builtin)((a, ln) =>
             {
                 DebugSink?.Invoke(string.Join(" ", a.ConvertAll(Str)));
                 return null;
             });
+            // print is an alias for debug (prints to Player.log), since users reach for it by reflex.
+            Globals["print"] = Globals["debug"];
         }
 
         static double Arg(List<object> a, int i, int line)

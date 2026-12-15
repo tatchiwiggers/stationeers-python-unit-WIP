@@ -119,7 +119,7 @@ namespace PythonUnit
             {
                 "abs","min","max","round","floor","ceil","trunc","sqrt","pow","exp","log",
                 "sin","cos","tan","asin","acos","atan","atan2","int","float","bool","debug",
-                "pi","e","hash","count"
+                "print","str","pi","e","hash","count"
             };
 
         static readonly System.Collections.Generic.HashSet<string> Devices =

@@ -51,7 +51,7 @@ for i in range(int(panels)):
     avg = avg + 1
 power_pct = round(charge * 100, 1)
 reserve = max(0, min(100, power_pct))
-debug(reserve)                  # battery %, prints to Player.log
+print("battery " + str(reserve) + "%")   # print is an alias for debug
 
 # persist a tick counter across runs
 mem['ticks'] = mem['ticks'] + 1

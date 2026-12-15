@@ -123,6 +123,15 @@ static class Program
             Check("precedence: 2 + 12 - 8 == 6", d2.Props["Setting"] == 6);
         }
 
+        // 8) str() conversion + print alias routing to DebugSink
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            string captured = null;
+            interp.DebugSink = s => captured = s;
+            interp.Run(Parser.Parse("#python\nprint(\"charge \" + str(50))\n"));
+            Check("str/print: 'charge 50' (no .0, print==debug)", captured == "charge 50");
+        }
+
         Console.WriteLine();
         if (_fails == 0) Console.WriteLine("ALL CHECKS PASSED");
         else { Console.WriteLine($"{_fails} CHECK(S) FAILED"); Environment.Exit(1); }

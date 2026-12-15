@@ -47,8 +47,9 @@ d2.Horizontal = d0.Horizontal
 - `mem['key']` — a per-chip store that persists between ticks. Reading a key
   you haven't set yet gives `0`, so `mem['n'] = mem['n'] + 1` just works.
 - Builtins: `abs min max round floor ceil trunc sqrt pow exp log sin cos tan
-  asin acos atan atan2 int float bool debug`, plus `pi` and `e`.
-  `debug(x)` prints to the BepInEx log.
+  asin acos atan atan2 int float bool str debug print`, plus `pi` and `e`.
+  `debug(x)` (and its alias `print(x)`) print to the Player.log; `str(x)`
+  converts a value to text (e.g. `print("charge " + str(d0.Ratio))`).
 
 ### Examples
 
