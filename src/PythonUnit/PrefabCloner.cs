@@ -108,10 +108,10 @@ namespace PythonUnit
                 return null;
             }
 
-            // Instantiate the clone INACTIVE so its Awake never runs: an active clone would
-            // register itself into the live physics/update pools and tick as a ghost "thing"
-            // (e.g. DynamicThing.PhysicsUpdate -> WorldManager NRE when no world is loaded).
-            // Spawned instances created by the game from this prefab still Awake normally.
+            // Instantiate the clone while the SOURCE is inactive, so the clone is born inactive and
+            // its Awake does not run yet (an Awake at root would register the thing into the live
+            // physics/update pools and tick as a ghost -> DynamicThing.PhysicsUpdate -> WorldManager
+            // NRE when no world is loaded).
             var srcGo = source.gameObject;
             bool wasActive = srcGo.activeSelf;
             if (wasActive) srcGo.SetActive(false);
@@ -120,11 +120,33 @@ namespace PythonUnit
             finally { if (wasActive) srcGo.SetActive(true); }
 
             go.name = newName;
-            go.SetActive(false);
-            UnityEngine.Object.DontDestroyOnLoad(go);
 
+            // Park the clone under Prefab.PrefabsGameObject, exactly like a stock prefab. That holder
+            // is INACTIVE, so the clone's Awake still never runs (no NRE) even once we re-enable
+            // activeSelf below. We MUST re-enable activeSelf: the game spawns things with
+            // Object.Instantiate(prefab), which COPIES the prefab's active state and never calls
+            // SetActive(true) itself. A clone left inactive would spawn as an invisible, dead object
+            // (resolves by hash, so no error -- it just never appears). See Thing.Create<T>.
             var parentGo = _prefabsGO != null ? _prefabsGO.GetValue(null) as GameObject : null;
             if (parentGo != null) go.transform.SetParent(parentGo.transform, false);
+
+            bool parentInactive = parentGo != null && !parentGo.activeInHierarchy;
+            if (parentInactive)
+            {
+                // Safe: inactive parent keeps activeInHierarchy false, so Awake stays suppressed,
+                // but activeSelf=true makes spawned copies come out active (visible + live).
+                go.SetActive(true);
+            }
+            else
+            {
+                // Fallback: no inactive holder to hide under. Keep it inactive to avoid the NRE;
+                // spawned copies may be invisible until we activate instances another way.
+                go.SetActive(false);
+                UnityEngine.Object.DontDestroyOnLoad(go);
+            }
+            Debug.Log($"[PythonUnit] clone '{newName}': parent={(parentGo != null ? parentGo.name : "<none>")} " +
+                      $"parentActiveInHierarchy={(parentGo != null ? parentGo.activeInHierarchy.ToString() : "n/a")} " +
+                      $"-> clone activeSelf={go.activeSelf} activeInHierarchy={go.activeInHierarchy}");
 
             var clone = go.GetComponent(_thingType);
             if (clone == null)

@@ -19,6 +19,8 @@ instead of IC10/MIPS. Last updated 2026-12-14.
 ## Current status (2026-12-14)
 
 ### ✅ Working (confirmed in-game via Player.log)
+- **Spawning works** (fixed 2026-12-15 — see below). `thing spawn ItemKitPythonUnit` drops a
+  visible kit.
 - Mod loads, Harmony patches apply, both prefabs register every launch
   (`registered 'StructurePythonUnit' … Find by name = OK`, same for `ItemKitPythonUnit`).
 - `#python` chips run Python; sensor **reads** work (`d0.Vertical` etc.).
@@ -43,6 +45,21 @@ instead of IC10/MIPS. Last updated 2026-12-14.
     all(-539224550).Vertical   = d0.Vertical + 90
     ```
   - User's dual-panel hash = `-539224550`. Community tip: `+90` on vertical matches the 15..165 range.
+
+### ✅ Spawn bug — SOLVED (2026-12-15)
+The long-standing "shows in Stationpedia but won't spawn" was caused by the NRE fix itself.
+We stored the cloned prefab fully **inactive** (`go.SetActive(false)`). The decompiled spawn path
+(`OnServer.SpawnDynamicThingMaxStack` → `Prefab.Find<DynamicThing>(name)` → `Thing.Create<T>`) does
+`Object.Instantiate(prefab, …)` and **never calls `SetActive(true)`** — Unity copies the template's
+active flag, so spawning an inactive template produced an **invisible, disabled object**. Resolution
+itself succeeded (`Find<DynamicThing>` is a pure hash lookup in `_allPrefabs`), which is exactly why
+**no spawn error ever appeared in the log**, and Stationpedia (catalogue-only) still listed it.
+
+Stock prefabs have it both ways: they are `activeSelf=true` but parked under the **inactive** holder
+`Prefab.PrefabsGameObject`, so `activeInHierarchy=false` suppresses `Awake` (no NRE) while
+instantiated copies (no parent) come out active and visible. **Fix** in `PrefabCloner.CloneAndRegister`:
+parent the clone under `PrefabsGameObject`, then — if that holder is inactive — `go.SetActive(true)`.
+A diagnostic line logs the parent/clone active states to confirm it each launch. Confirmed in-game.
 
 ### 🔴 Open issues
 - **Editor still shows red for the user.** ROOT CAUSE (found via diagnostics): the user's code had
