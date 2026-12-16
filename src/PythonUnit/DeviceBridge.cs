@@ -61,6 +61,65 @@ namespace PythonUnit
             m.Invoke(device, new[] { ParseLogic(name, line), (object)value });
         }
 
+        // ---------------- per-slot logic (IC10 'ls' equivalent) ----------------
+        static Type _logicSlotType;
+        public static Type LogicSlotTypeEnum =>
+            _logicSlotType ??= AccessTools.TypeByName("Assets.Scripts.Objects.Motherboards.LogicSlotType");
+
+        static readonly Dictionary<string, object> _slotLogicValues = new Dictionary<string, object>();
+
+        public static object ParseSlotLogic(string name, int line)
+        {
+            if (_slotLogicValues.TryGetValue(name, out var cached))
+            {
+                if (cached == null) throw new PyError($"unknown slot type '{name}'", line);
+                return cached;
+            }
+            object val = null;
+            try { if (LogicSlotTypeEnum != null) val = Enum.Parse(LogicSlotTypeEnum, name, ignoreCase: true); }
+            catch { /* fall through */ }
+            _slotLogicValues[name] = val;
+            if (val == null) throw new PyError($"unknown slot type '{name}'", line);
+            return val;
+        }
+
+        struct SlotGetter { public MethodInfo Method; public bool SlotTypeFirst; }
+        static readonly Dictionary<Type, SlotGetter> _slotGetters = new Dictionary<Type, SlotGetter>();
+
+        public static double GetSlotLogic(object device, int slotIndex, string name, int line)
+        {
+            var t = device.GetType();
+            if (!_slotGetters.TryGetValue(t, out var sg))
+            {
+                sg = ResolveSlotGetter(t);
+                _slotGetters[t] = sg;
+            }
+            if (sg.Method == null) throw new PyError("this device has no readable slots", line);
+            object logic = ParseSlotLogic(name, line);
+            object[] callArgs = sg.SlotTypeFirst
+                ? new object[] { logic, slotIndex }
+                : new object[] { slotIndex, logic };
+            return Convert.ToDouble(sg.Method.Invoke(device, callArgs));
+        }
+
+        // Find the 2-arg GetLogicValue(LogicSlotType, int) overload (either parameter order).
+        static SlotGetter ResolveSlotGetter(Type t)
+        {
+            var slotEnum = LogicSlotTypeEnum;
+            if (slotEnum == null) return new SlotGetter { Method = null };
+            foreach (var m in t.GetMethods(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (m.Name != "GetLogicValue" && m.Name != "GetSlotLogicValue") continue;
+                var ps = m.GetParameters();
+                if (ps.Length != 2) continue;
+                bool p0Slot = ps[0].ParameterType == slotEnum, p1Slot = ps[1].ParameterType == slotEnum;
+                bool p0Int = ps[0].ParameterType == typeof(int), p1Int = ps[1].ParameterType == typeof(int);
+                if (p0Slot && p1Int) return new SlotGetter { Method = m, SlotTypeFirst = true };
+                if (p1Slot && p0Int) return new SlotGetter { Method = m, SlotTypeFirst = false };
+            }
+            return new SlotGetter { Method = null };
+        }
+
         // ---------------- batch (IC10 sb/lb equivalent) ----------------
         static bool _batchResolved;
         static MethodInfo _prefabFind, _thingGetHash, _getBatchOutput;
@@ -191,6 +250,8 @@ namespace PythonUnit
 
         public double Get(string logicName, int line) => GameApi.BatchGet(_housing, _hash, logicName, line);
         public void Set(string logicName, double value, int line) => GameApi.BatchSet(_housing, _hash, logicName, value, line);
+        public double GetSlot(int slotIndex, string slotLogicName, int line)
+            => throw new PyError("batch targets (all/batch) have no slots", line);
     }
 
     /// <summary>One device pin (d0..d5) or the housing itself (db), exposed to scripts.</summary>
@@ -215,6 +276,12 @@ namespace PythonUnit
         {
             if (_device == null) throw new PyError($"{_label} is not connected", line);
             GameApi.SetLogic(_device, logicName, value, line);
+        }
+
+        public double GetSlot(int slotIndex, string slotLogicName, int line)
+        {
+            if (_device == null) throw new PyError($"{_label} is not connected", line);
+            return GameApi.GetSlotLogic(_device, slotIndex, slotLogicName, line);
         }
     }
 }

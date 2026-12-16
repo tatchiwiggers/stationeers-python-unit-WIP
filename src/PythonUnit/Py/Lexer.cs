@@ -22,6 +22,7 @@ namespace PythonUnit.Py
         {
             "if", "elif", "else", "while", "for", "in", "break", "continue",
             "pass", "True", "False", "None", "and", "or", "not", "range",
+            "def", "class", "return",
         };
 
         // Longest first so multi-char operators win.

@@ -46,10 +46,54 @@ namespace PythonUnit.Py
             if (IsKw("if")) return IfStmt();
             if (IsKw("while")) return WhileStmt();
             if (IsKw("for")) return ForStmt();
+            if (IsKw("def")) return FuncDefStmt();
+            if (IsKw("class")) return ClassDefStmt();
+            if (IsKw("return")) return ReturnStmt();
             if (IsKw("break")) { int ln = Next().Line; EndSimple(); return new Break { Line = ln }; }
             if (IsKw("continue")) { int ln = Next().Line; EndSimple(); return new Continue { Line = ln }; }
             if (IsKw("pass")) { int ln = Next().Line; EndSimple(); return new Pass { Line = ln }; }
             return SimpleStmt();
+        }
+
+        Stmt FuncDefStmt()
+        {
+            int ln = Next().Line;                               // 'def'
+            string name = Expect(TokKind.Name, "a function name").Text;
+            ExpectOp("(");
+            var ps = new List<string>();
+            if (!IsOp(")"))
+            {
+                ps.Add(Expect(TokKind.Name, "a parameter name").Text);
+                while (IsOp(",")) { Next(); ps.Add(Expect(TokKind.Name, "a parameter name").Text); }
+            }
+            ExpectOp(")");
+            var node = new FuncDef { Line = ln, Name = name, Params = ps };
+            node.Body = Suite();
+            return node;
+        }
+
+        Stmt ClassDefStmt()
+        {
+            int ln = Next().Line;                               // 'class'
+            string name = Expect(TokKind.Name, "a class name").Text;
+            if (IsOp("("))                                      // optional base list - parsed and ignored
+            {
+                Next();
+                while (!IsOp(")") && !Is(TokKind.Eof)) Next();
+                ExpectOp(")");
+            }
+            var node = new ClassDef { Line = ln, Name = name };
+            node.Body = Suite();
+            return node;
+        }
+
+        Stmt ReturnStmt()
+        {
+            int ln = Next().Line;                               // 'return'
+            Expr val = null;
+            if (!Is(TokKind.Newline) && !Is(TokKind.Eof)) val = Expression();
+            EndSimple();
+            return new Return { Line = ln, Value = val };
         }
 
         void EndSimple()

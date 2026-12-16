@@ -40,34 +40,46 @@ namespace PythonUnit
                 || t.StartsWith("# python", StringComparison.OrdinalIgnoreCase);
         }
 
-        static string StripTags(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return s;
-            return Regex.Replace(s, "<[^>]*>", string.Empty);
-        }
+        // The game marks up each line BEFORE our postfix runs, so the text we receive is already
+        // wrapped in its own tags: <color=...>..</color> for tokens, and <noparse>..</noparse>
+        // around characters it considers invalid for IC10 (e.g. '>' and '<'). We must strip BOTH,
+        // otherwise we re-colour marked-up text and re-escape the game's own angle brackets into
+        // nested <noparse> garbage. We strip only these two known tags (not every '<..>') so real
+        // comparison operators in the code survive and get recoloured cleanly.
+        static readonly Regex MarkupRe = new Regex("</?(?:color|noparse)[^>]*>", RegexOptions.IgnoreCase);
+        static string StripMarkup(string s) => string.IsNullOrEmpty(s) ? s : MarkupRe.Replace(s, string.Empty);
+
+        // Per-line detection via the parent-lines reflection is unreliable (often returns false),
+        // so once we positively know the current script's python-ness we remember it and fall back
+        // to that for lines where the lookup fails. One editor is open at a time, so this is safe.
+        static bool _pythonActive;
 
         static bool EditorIsPython(string scriptText, object editorLine)
         {
-            // The parsed text itself may already contain the marker (fast path).
-            if (StartsWithPython(StripTags(scriptText))) return true;
+            // Fast path: the (de-coloured) text itself starts with the #python marker.
+            if (StartsWithPython(StripMarkup(scriptText))) { _pythonActive = true; return true; }
             try
             {
                 Ensure();
-                if (editorLine == null) return false;
-                var parent = _parentF?.GetValue(editorLine);
-                if (parent == null) return false;
-                var lines = _linesF?.GetValue(parent) as IList;
-                if (lines == null) return false;
-                // First NON-EMPTY line (ignoring leading blanks); check for the #python marker.
-                foreach (var ln in lines)
+                if (editorLine != null)
                 {
-                    string t = StripTags(_getText?.Invoke(ln, null) as string);
-                    if (string.IsNullOrEmpty(t) || t.Trim().Length == 0) continue;
-                    return StartsWithPython(t);
+                    var parent = _parentF?.GetValue(editorLine);
+                    var lines = parent != null ? _linesF?.GetValue(parent) as IList : null;
+                    if (lines != null)
+                    {
+                        // First NON-EMPTY line decides it (reliable when the lookup works).
+                        foreach (var ln in lines)
+                        {
+                            string t = StripMarkup(_getText?.Invoke(ln, null) as string);
+                            if (string.IsNullOrEmpty(t) || t.Trim().Length == 0) continue;
+                            _pythonActive = StartsWithPython(t);
+                            return _pythonActive;
+                        }
+                    }
                 }
-                return false;
             }
-            catch { return false; }
+            catch { }
+            return _pythonActive; // fallback: last known state for this editor
         }
 
         static int _logged;
@@ -84,14 +96,14 @@ namespace PythonUnit
                     UnityEngine.Debug.Log($"[PythonUnit] editor colorize: python={isPy} line=\"{__0}\"");
                 }
                 if (!isPy) return;
-                // Real Python syntax highlighting: tokenize and wrap tokens in TMP colour tags.
-                __result = Colorize(__0 ?? string.Empty);
+                // Strip the game's colour tags first, then re-tokenize the clean source and wrap
+                // our own TMP colour tags around it.
+                __result = Colorize(StripMarkup(__0) ?? string.Empty);
             }
             catch (Exception e)
             {
                 if (_logged < 8) { _logged++; UnityEngine.Debug.LogWarning("[PythonUnit] editor colorize error: " + e.Message); }
-                // Fall back to plain (un-coloured but not red) so a tokenizer bug never breaks the editor.
-                try { __result = Regex.Replace(__0 ?? string.Empty, "([<>])", "<noparse>$1</noparse>"); } catch { }
+                // On any error, leave the game's own colouring in place (don't add more markup).
             }
         }
 
@@ -119,7 +131,7 @@ namespace PythonUnit
             {
                 "abs","min","max","round","floor","ceil","trunc","sqrt","pow","exp","log",
                 "sin","cos","tan","asin","acos","atan","atan2","int","float","bool","debug",
-                "print","str","pi","e","hash","count"
+                "print","str","pi","e","hash","count","slot"
             };
 
         static readonly System.Collections.Generic.HashSet<string> Devices =
@@ -207,11 +219,15 @@ namespace PythonUnit
             sb.Append("<color=").Append(color).Append('>').Append(Esc(text)).Append("</color>");
         }
 
-        /// <summary>Make '<' and '>' render literally in TMP (they'd otherwise look like tags).</summary>
+        /// <summary>Make '<' render literally in TMP so it isn't read as a rich-text tag.</summary>
         static string Esc(string s)
         {
-            if (s.IndexOf('<') < 0 && s.IndexOf('>') < 0) return s;
-            return s.Replace("<", "<noparse><</noparse>").Replace(">", "<noparse>></noparse>");
+            // Only '<' opens a TMP tag; a bare '>' is already literal, so we escape just '<'.
+            // (The old code also replaced '>', but ran that second Replace over the '>' chars
+            //  the first Replace had just inserted into the <noparse> wrappers - which produced
+            //  nested, broken <noparse> tags whenever the line contained a '>'.)
+            if (s.IndexOf('<') < 0) return s;
+            return s.Replace("<", "<noparse><</noparse>");
         }
     }
 }

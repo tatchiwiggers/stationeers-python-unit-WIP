@@ -49,6 +49,21 @@ namespace PythonUnit.Py
         public List<Stmt> Body = new List<Stmt>();
     }
 
+    public sealed class FuncDef : Stmt
+    {
+        public string Name;
+        public List<string> Params = new List<string>();
+        public List<Stmt> Body = new List<Stmt>();
+    }
+
+    public sealed class ClassDef : Stmt
+    {
+        public string Name;
+        public List<Stmt> Body = new List<Stmt>();   // method FuncDefs (and pass)
+    }
+
+    public sealed class Return : Stmt { public Expr Value; }   // Value may be null
+
     public sealed class Program
     {
         public List<Stmt> Body = new List<Stmt>();

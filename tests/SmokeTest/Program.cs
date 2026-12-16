@@ -6,8 +6,11 @@ using PythonUnit.Py;
 sealed class FakeDevice : IPyDevice
 {
     public readonly Dictionary<string, double> Props = new Dictionary<string, double>();
+    public readonly Dictionary<string, double> SlotProps = new Dictionary<string, double>(); // key "index:Type"
     public double Get(string name, int line) => Props.TryGetValue(name, out var v) ? v : 0.0;
     public void Set(string name, double value, int line) => Props[name] = value;
+    public double GetSlot(int index, string name, int line) =>
+        SlotProps.TryGetValue(index + ":" + name, out var v) ? v : 0.0;
 }
 
 static class Program
@@ -130,6 +133,87 @@ static class Program
             interp.DebugSink = s => captured = s;
             interp.Run(Parser.Parse("#python\nprint(\"charge \" + str(50))\n"));
             Check("str/print: 'charge 50' (no .0, print==debug)", captured == "charge 50");
+        }
+
+        // 9) def: a function with parameters and return value
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            interp.Run(Parser.Parse(
+                "#python\n" +
+                "def add(a, b):\n" +
+                "    return a + b\n" +
+                "d2.Setting = add(3, 4)\n"));
+            Check("def: add(3,4) == 7", d2.Props["Setting"] == 7);
+        }
+
+        // 9b) def: locals don't leak to globals; recursion works
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            bool leaked = false;
+            interp.Run(Parser.Parse(
+                "#python\n" +
+                "def fact(n):\n" +
+                "    if n <= 1:\n" +
+                "        return 1\n" +
+                "    return n * fact(n - 1)\n" +
+                "d2.Setting = fact(5)\n"));
+            Check("def: recursive fact(5) == 120", d2.Props["Setting"] == 120);
+            try { interp.Run(Parser.Parse("#python\nx = n\n")); leaked = true; }  // 'n' should NOT exist now
+            catch (PyError) { leaked = false; }
+            Check("def: parameter 'n' did not leak to globals", !leaked);
+        }
+
+        // 10) class: __init__, fields, and a method using self
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            interp.Run(Parser.Parse(
+                "#python\n" +
+                "class Counter:\n" +
+                "    def __init__(self, start):\n" +
+                "        self.n = start\n" +
+                "    def bump(self, by):\n" +
+                "        self.n = self.n + by\n" +
+                "        return self.n\n" +
+                "c = Counter(10)\n" +
+                "c.bump(5)\n" +
+                "d2.Setting = c.bump(2)\n"));
+            Check("class: Counter(10).bump(5).bump(2) == 17", d2.Props["Setting"] == 17);
+        }
+
+        // 11) class driving a device (the furnace-controller pattern)
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            d0.Props["ImportCount"] = 3;
+            interp.Run(Parser.Parse(
+                "#python\n" +
+                "class Furnace:\n" +
+                "    def __init__(self, dev):\n" +
+                "        self.dev = dev\n" +
+                "    def update(self):\n" +
+                "        if self.dev.ImportCount > 0:\n" +
+                "            self.dev.On = 1\n" +
+                "        else:\n" +
+                "            self.dev.On = 0\n" +
+                "f = Furnace(d0)\n" +
+                "f.update()\n"));
+            Check("class: furnace auto-On when ore present", d0.Props["On"] == 1);
+        }
+
+        // 12) slot(): read a per-slot logic value (the ice-crusher / furnace "Occupied" pattern)
+        {
+            var interp = NewInterp(out var d0, out var d2);
+            d0.SlotProps["0:Occupied"] = 1;       // slot 0 has something in it
+            interp.Run(Parser.Parse(
+                "#python\n" +
+                "occupied = slot(d0, 0, \"Occupied\")\n" +
+                "if occupied > 0:\n" +
+                "    d0.On = 1\n" +
+                "    d0.Activate = 1\n" +
+                "else:\n" +
+                "    d0.On = 0\n" +
+                "d2.Setting = occupied\n"));
+            Check("slot: Occupied==1 -> On/Activate set, display shows 1",
+                d0.Props["On"] == 1 && d0.Props["Activate"] == 1 && d2.Props["Setting"] == 1);
         }
 
         Console.WriteLine();

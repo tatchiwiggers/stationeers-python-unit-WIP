@@ -9,9 +9,21 @@ namespace PythonUnit.Py
     {
         double Get(string logicName, int line);
         void Set(string logicName, double value, int line);
+        // Read a per-slot logic value (IC10 'ls' equivalent), e.g. slot(d0, 0, "Occupied").
+        double GetSlot(int slotIndex, string slotLogicName, int line);
     }
 
     public delegate object Builtin(List<object> args, int line);
+
+    // ---------------- user-defined runtime values ----------------
+    /// <summary>A user function or method defined with 'def'.</summary>
+    public sealed class PyFunction { public string Name; public List<string> Params; public List<Stmt> Body; }
+    /// <summary>A class defined with 'class': a name plus its methods.</summary>
+    public sealed class PyClass { public string Name; public Dictionary<string, PyFunction> Methods = new Dictionary<string, PyFunction>(); }
+    /// <summary>An instance of a PyClass with its own fields.</summary>
+    public sealed class PyInstance { public PyClass Class; public Dictionary<string, object> Fields = new Dictionary<string, object>(); }
+    /// <summary>A method looked up on an instance; carries the instance to pass as 'self'.</summary>
+    public sealed class PyBoundMethod { public PyInstance Self; public PyFunction Func; }
 
     public sealed class Interpreter
     {
@@ -20,9 +32,13 @@ namespace PythonUnit.Py
         public int StepBudget = 100000;                // guards against runaway loops
 
         int _steps;
+        Dictionary<string, object> _locals;            // current call frame (null at global scope)
+        int _depth;                                    // call depth, to guard runaway recursion
+        const int MaxDepth = 50;
 
         sealed class BreakSignal : Exception { }
         sealed class ContinueSignal : Exception { }
+        sealed class ReturnSignal : Exception { public object Value; }
 
         public Interpreter()
         {
@@ -32,7 +48,24 @@ namespace PythonUnit.Py
         public void Run(Program prog)
         {
             _steps = 0;
-            ExecBlock(prog.Body);
+            _depth = 0;
+            _locals = null;
+            try { ExecBlock(prog.Body); }
+            catch (ReturnSignal) { /* 'return' at top level: harmless, just stop */ }
+        }
+
+        // Read/write a bare name honouring scope: local frame first, else the globals.
+        object GetVar(string name, int line)
+        {
+            if (_locals != null && _locals.TryGetValue(name, out var lv)) return lv;
+            if (Globals.TryGetValue(name, out var gv)) return gv;
+            throw new PyError($"name '{name}' is not defined", line);
+        }
+
+        void SetVar(string name, object value)
+        {
+            if (_locals != null) _locals[name] = value;
+            else Globals[name] = value;
         }
 
         // ---------------- statements ----------------
@@ -51,6 +84,25 @@ namespace PythonUnit.Py
                 case Pass _: return;
                 case Break _: throw new BreakSignal();
                 case Continue _: throw new ContinueSignal();
+                case Return r: throw new ReturnSignal { Value = r.Value != null ? Eval(r.Value) : null };
+
+                case FuncDef fd:
+                    SetVar(fd.Name, new PyFunction { Name = fd.Name, Params = fd.Params, Body = fd.Body });
+                    return;
+
+                case ClassDef cd:
+                {
+                    var cls = new PyClass { Name = cd.Name };
+                    foreach (var member in cd.Body)
+                    {
+                        if (member is FuncDef m)
+                            cls.Methods[m.Name] = new PyFunction { Name = m.Name, Params = m.Params, Body = m.Body };
+                        else if (!(member is Pass))
+                            throw new PyError("a class body may only contain method definitions", member.Line);
+                    }
+                    SetVar(cd.Name, cls);
+                    return;
+                }
 
                 case ExprStmt es:
                     Eval(es.Expr);
@@ -92,7 +144,7 @@ namespace PythonUnit.Py
                     if (step == 0) throw new PyError("range() step cannot be zero", f.Line);
                     for (double i = start; step > 0 ? i < stop : i > stop; i += step)
                     {
-                        Globals[f.Var] = i;
+                        SetVar(f.Var, i);
                         try { ExecBlock(f.Body); }
                         catch (BreakSignal) { break; }
                         catch (ContinueSignal) { }
@@ -109,13 +161,14 @@ namespace PythonUnit.Py
             switch (target)
             {
                 case NameRef n:
-                    Globals[n.Name] = value;
+                    SetVar(n.Name, value);
                     return;
                 case Attr at:
                 {
                     object obj = Eval(at.Target);
                     if (obj is IPyDevice dev) { dev.Set(at.Name, Num(value, at.Line), at.Line); return; }
-                    throw new PyError("can only set attributes on device pins", at.Line);
+                    if (obj is PyInstance inst) { inst.Fields[at.Name] = value; return; }
+                    throw new PyError("can only set attributes on device pins or objects", at.Line);
                 }
                 case Index ix:
                 {
@@ -138,8 +191,7 @@ namespace PythonUnit.Py
                 case NoneLit _: return null;
 
                 case NameRef nr:
-                    if (Globals.TryGetValue(nr.Name, out var v)) return v;
-                    throw new PyError($"name '{nr.Name}' is not defined", nr.Line);
+                    return GetVar(nr.Name, nr.Line);
 
                 case Unary u:
                 {
@@ -162,7 +214,14 @@ namespace PythonUnit.Py
                 {
                     object obj = Eval(at.Target);
                     if (obj is IPyDevice dev) return dev.Get(at.Name, at.Line);
-                    throw new PyError("can only read attributes on device pins", at.Line);
+                    if (obj is PyInstance inst)
+                    {
+                        if (inst.Fields.TryGetValue(at.Name, out var fv)) return fv;
+                        if (inst.Class.Methods.TryGetValue(at.Name, out var mth))
+                            return new PyBoundMethod { Self = inst, Func = mth };
+                        throw new PyError($"'{inst.Class.Name}' object has no attribute '{at.Name}'", at.Line);
+                    }
+                    throw new PyError("can only read attributes on device pins or objects", at.Line);
                 }
 
                 case Index ix:
@@ -181,11 +240,61 @@ namespace PythonUnit.Py
                     object callee = Eval(c.Callee);
                     var args = new List<object>();
                     foreach (var a in c.Args) args.Add(Eval(a));
-                    if (callee is Builtin fn) return fn(args, c.Line);
-                    throw new PyError("object is not callable", c.Line);
+                    return Invoke(callee, args, c.Line);
                 }
             }
             throw new PyError("cannot evaluate expression", e.Line);
+        }
+
+        // ---------------- calling functions, methods and classes ----------------
+        object Invoke(object callee, List<object> args, int line)
+        {
+            switch (callee)
+            {
+                case Builtin fn:
+                    return fn(args, line);
+                case PyFunction f:
+                    return CallFunction(f, args, line);
+                case PyBoundMethod bm:
+                {
+                    var withSelf = new List<object> { bm.Self };
+                    withSelf.AddRange(args);
+                    return CallFunction(bm.Func, withSelf, line);
+                }
+                case PyClass cls:
+                    return Construct(cls, args, line);
+            }
+            throw new PyError("object is not callable", line);
+        }
+
+        object CallFunction(PyFunction f, List<object> args, int line)
+        {
+            if (args.Count != f.Params.Count)
+                throw new PyError($"{f.Name}() takes {f.Params.Count} argument(s) but {args.Count} were given", line);
+            if (++_depth > MaxDepth) { _depth--; throw new PyError("too much recursion", line); }
+
+            var frame = new Dictionary<string, object>();
+            for (int i = 0; i < f.Params.Count; i++) frame[f.Params[i]] = args[i];
+
+            var saved = _locals;
+            _locals = frame;
+            try { ExecBlock(f.Body); return null; }
+            catch (ReturnSignal rs) { return rs.Value; }
+            finally { _locals = saved; _depth--; }
+        }
+
+        object Construct(PyClass cls, List<object> args, int line)
+        {
+            var inst = new PyInstance { Class = cls };
+            if (cls.Methods.TryGetValue("__init__", out var init))
+            {
+                var withSelf = new List<object> { inst };
+                withSelf.AddRange(args);
+                CallFunction(init, withSelf, line);
+            }
+            else if (args.Count != 0)
+                throw new PyError($"{cls.Name}() takes no arguments", line);
+            return inst;
         }
 
         object ApplyBinary(string op, object l, object r, int line)
@@ -248,6 +357,10 @@ namespace PythonUnit.Py
                     ? ((long)d).ToString(CultureInfo.InvariantCulture)
                     : d.ToString(CultureInfo.InvariantCulture);
                 case string s: return s;
+                case PyInstance inst: return $"<{inst.Class.Name} object>";
+                case PyClass cls: return $"<class {cls.Name}>";
+                case PyFunction fn: return $"<function {fn.Name}>";
+                case PyBoundMethod bm: return $"<method {bm.Func.Name}>";
                 default: return o.ToString();
             }
         }
@@ -264,7 +377,10 @@ namespace PythonUnit.Py
         static string TypeName(object o) => o switch
         {
             null => "None", bool _ => "bool", double _ => "number",
-            string _ => "string", IPyDevice _ => "device", _ => o.GetType().Name,
+            string _ => "string", IPyDevice _ => "device",
+            PyInstance inst => inst.Class.Name, PyClass _ => "class",
+            PyFunction _ => "function", PyBoundMethod _ => "method",
+            _ => o.GetType().Name,
         };
 
         // ---------------- builtins ----------------
@@ -295,6 +411,15 @@ namespace PythonUnit.Py
             Globals["float"] = (Builtin)((a, ln) => Arg(a, 0, ln));
             Globals["bool"] = (Builtin)((a, ln) => Truthy(a.Count > 0 ? a[0] : null));
             Globals["str"] = (Builtin)((a, ln) => a.Count > 0 ? Str(a[0]) : "");
+            // slot(device, index, "Type"): read a per-slot logic value (IC10 'ls'), e.g. slot(d0, 0, "Occupied").
+            Globals["slot"] = (Builtin)((a, ln) =>
+            {
+                if (a.Count < 3) throw new PyError("slot(device, index, \"Type\") takes 3 arguments", ln);
+                if (!(a[0] is IPyDevice dev)) throw new PyError("slot(): first argument must be a device pin like d0", ln);
+                int idx = (int)Num(a[1], ln);
+                if (!(a[2] is string typeName)) throw new PyError("slot(): third argument must be a slot type name in quotes, e.g. \"Occupied\"", ln);
+                return dev.GetSlot(idx, typeName, ln);
+            });
             Globals["debug"] = (Builtin)((a, ln) =>
             {
                 DebugSink?.Invoke(string.Join(" ", a.ConvertAll(Str)));
