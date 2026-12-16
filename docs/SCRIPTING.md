@@ -3,12 +3,17 @@
 Write **Python** on an IC chip instead of IC10/MIPS. This is the complete language and device
 reference for scripts you run on a **Python Unit** (or any IC Housing).
 
+> Coming from IC10? See [`IC10_TO_PYTHON.md`](IC10_TO_PYTHON.md) — a line-by-line map of every MIPS
+> instruction to its Python equivalent.
+
 - [Getting started](#getting-started)
 - [How a script runs](#how-a-script-runs)
 - [Values and variables](#values-and-variables)
 - [Operators](#operators)
 - [Control flow](#control-flow)
+- [Functions and classes](#functions-and-classes)
 - [Devices (`d0`–`d5`, `db`)](#devices)
+- [Slots (`slot`)](#slots)
 - [Persistent memory (`mem`)](#persistent-memory)
 - [Batch: read/write many devices](#batch-readwrite-many-devices)
 - [Built-in functions](#built-in-functions)
@@ -111,6 +116,57 @@ for k in range(0, 10, 2):
 `for` loops only iterate over `range(...)` — there are no lists to loop over (see
 [what's not supported](#what-is-not-supported)).
 
+## Functions and classes
+
+You can factor logic into **functions** with `def` and group state with **classes** — handy for keeping a
+long chip script readable.
+
+```python
+#python
+def clamp(v, lo, hi):
+    if v < lo:
+        return lo
+    if v > hi:
+        return hi
+    return v
+
+d2.Setting = clamp(d0.Pressure, 0, 100)
+```
+
+- `return` hands a value back (a bare `return`, or falling off the end, returns `None`).
+- Arguments are passed by position; the count must match. There are no default values, `*args`,
+  keyword arguments, or `lambda`.
+- Functions have their own local variables; names you set inside don't leak out.
+
+Classes bundle methods (and per-instance fields via `self`). A class body may contain **only method
+definitions**. An `__init__` method runs when you build an instance:
+
+```python
+#python
+class Hysteresis:
+    def __init__(self, lo, hi):
+        self.lo = lo
+        self.hi = hi
+
+    def update(self, level, was_on):
+        if level < self.lo:
+            return 1
+        if level > self.hi:
+            return 0
+        return was_on
+
+# mem survives between ticks; rebuild the controller each tick and feed it the stored state.
+ctrl = Hysteresis(0.25, 0.90)
+mem['gen'] = ctrl.update(d0.Ratio, mem['gen'])
+d1.On = mem['gen']
+```
+
+- Call `self.field = ...` inside methods to store per-instance values; read them back as `self.field`.
+- `self` is passed automatically — define methods with `self` as the first parameter.
+- There is no inheritance, class-level attributes, or `@decorators`.
+- Everything still resets each tick, so instances live for one tick — persist their *state* in
+  [`mem`](#persistent-memory), as above.
+
 ## Devices
 
 The pins on the housing are `d0`, `d1`, `d2`, `d3`, `d4`, `d5`, and `db` (the housing itself).
@@ -131,6 +187,28 @@ Common property names: `On`, `Open`, `Lock`, `Mode`, `Setting`, `Output`, `Power
 works — check the device's logic list on the Stationeers wiki. Writing a property a device can't
 accept is ignored; reading an unconnected pin raises an error (see
 [debugging](#printing-and-debugging)).
+
+## Slots
+
+Many devices have **slots** (an Arc Furnace's input/output, a crusher's intake, a locker's shelves).
+`slot(device, index, "Type")` reads one slot's logic value — the equivalent of IC10's `ls`.
+
+```python
+#python
+# Run the ice crusher on d0 only while its intake slot (0) holds something.
+if slot(d0, 0, "Occupied"):
+    d0.On = 1
+    d0.Activate = 1
+else:
+    d0.On = 0
+```
+
+- **Arguments:** the device pin (`d0`–`d5`, `db`), the slot **index** (a number), and the slot logic
+  **type in quotes**.
+- Common slot types: `Occupied` (1 if the slot holds something, else 0), `Quantity`, `OccupantHash`,
+  `Class`, `MaxQuantity`, `Damage`, `PrefabHash`. Any slot logic the device supports works.
+- Slots are **read-only** here — there's no slot *write*.
+- An unknown slot type or a device with no such slot raises a runtime error (written to Player.log).
 
 ## Persistent memory
 
@@ -175,8 +253,11 @@ Trig:   sin  cos  tan  asin  acos  atan  atan2
 Convert: int  float  bool  str
 Output: debug  print
 Batch:  all  batch  count  hash
+Slots:  slot
 Constants: pi  e
 ```
+
+`slot(device, index, "Type")` reads a per-slot logic value — see [Slots](#slots).
 
 ```python
 #python
@@ -201,13 +282,15 @@ The in-game editor enforces: **128 lines**, **90 characters per line**, **4096 c
 
 ## What is not supported
 
-This is a focused dialect, not full Python. Not available:
+This is a focused dialect, not full Python. **Supported:** `def`, `class` (with `__init__`/`self`),
+`return`. **Not available:**
 
-- `def` functions, `class`, `import`, `lambda`, `return`, `yield`
+- `import`, `lambda`, `yield`/generators, decorators, inheritance, default/keyword/`*args`
 - Lists, dicts, tuples, sets, comprehensions (only `mem[...]` indexing exists)
 - `for` over a collection (only `for x in range(...)`)
 - Multiple/tuple assignment (`a, b = 1, 2`), chained comparison (`0 < x < 10` — use `and`)
 - String methods, f-strings, slicing
+- `global`/`nonlocal`, exceptions (`try`/`except`/`raise`)
 
 Join text with `+` and convert numbers with `str(...)`.
 

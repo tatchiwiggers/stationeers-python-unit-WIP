@@ -44,10 +44,13 @@ d2.Horizontal = d0.Horizontal
 - `+ - * / // % **`, comparisons, `and`/`or`/`not`, parentheses.
 - `if` / `elif` / `else`, `while`, `for x in range(a, b, c)`, `break`,
   `continue`, `pass`. Indentation defines blocks (4 spaces).
+- `def` functions (with `return`) and `class` (with `__init__`/`self`) for
+  factoring longer scripts.
 - `mem['key']` — a per-chip store that persists between ticks. Reading a key
   you haven't set yet gives `0`, so `mem['n'] = mem['n'] + 1` just works.
+- `slot(d0, 0, "Occupied")` — read a device's per-slot logic (IC10 `ls`).
 - Builtins: `abs min max round floor ceil trunc sqrt pow exp log sin cos tan
-  asin acos atan atan2 int float bool str debug print`, plus `pi` and `e`.
+  asin acos atan atan2 int float bool str debug print slot`, plus `pi` and `e`.
   `debug(x)` (and its alias `print(x)`) print to the Player.log; `str(x)`
   converts a value to text (e.g. `print("charge " + str(d0.Ratio))`).
 
@@ -84,7 +87,11 @@ More complete, copy-paste scripts live in [`examples/`](examples/) — including
 also shows off the editor's Python syntax highlighting.
 
 **Full language + device reference:** [`docs/SCRIPTING.md`](docs/SCRIPTING.md) — every supported
-operator, control-flow form, the device/batch/`mem` API, all builtins, limits, and what isn't supported.
+operator, control-flow form, functions/classes, the device/slot/batch/`mem` API, all builtins, limits,
+and what isn't supported.
+
+**Coming from IC10/MIPS?** [`docs/IC10_TO_PYTHON.md`](docs/IC10_TO_PYTHON.md) maps every MIPS
+instruction to its Python equivalent, line by line.
 
 ## Build & deploy
 
@@ -104,7 +111,7 @@ Runs the interpreter against sample scripts and checks the results.
 ## Caveats
 - The in-game IC editor will flag `#python` code as invalid IC10 (red) — that's
   expected; the mod runs it anyway and clears the error each tick.
-- A practical Python **subset**, not full CPython: no `def`/classes/imports,
-  no lists/dicts beyond `mem`, no f-strings. Enough for chip logic.
+- A practical Python **subset**, not full CPython: `def`/`class` are supported,
+  but no `import`, no lists/dicts beyond `mem`, no f-strings. Enough for chip logic.
 - Single player. Not designed for multiplayer (could desync).
 - Loops are capped (~100k steps/tick) so a runaway script can't freeze the game.
