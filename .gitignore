@@ -1,6 +1,7 @@
 # Build output
 bin/
 obj/
+dist/
 
 # Local machine-specific overrides (paths to the game install)
 Directory.Build.user.props
