@@ -1,19 +1,26 @@
 # Python Unit
 
-A Stationeers mod that lets you **write Python on an IC Housing**. Any Integrated
-Circuit whose source starts with `#python` is run by a built-in Python
-interpreter instead of IC10 MIPS — reading and writing device pins, with
-`if`/`while`/`for`, math, and state that survives between ticks.
+A Stationeers mod that lets you **write Python instead of IC10 MIPS** — reading
+and writing device pins, with `if`/`while`/`for`, math, and state that survives
+between ticks.
 
-No new item to build: it rides on the **existing IC Housing** you already know
-how to make/spawn (`ItemKitLogicCircuit`). Single player.
+Two ways to use it:
+
+- **The Python Unit** — a new buildable item the mod adds. Make it from its kit
+  (`ItemKitPythonUnit`) or spawn it with `thing spawn ItemKitPythonUnit`. It looks
+  like an IC Housing but runs its chip as Python, with no prefix needed.
+- **Any IC Housing** — start the chip's source with `#python` and that housing runs
+  Python instead of IC10 MIPS. Without the prefix it behaves exactly like vanilla.
+
+Single player.
 
 ## How it works
 
-The mod Harmony-patches `CircuitHousing.Execute()`. Each tick, if the chip's
-source begins with `#python`, the mod runs your Python against the housing's
-device pins and skips the normal IC10 run. Otherwise the chip behaves exactly
-like vanilla.
+At load the mod clones the stock IC Housing structure and kit to register the
+Python Unit (`StructurePythonUnit` / `ItemKitPythonUnit`). It then Harmony-patches
+`CircuitHousing.Execute()`: on a Python Unit it always runs the chip as Python; on
+a plain IC Housing it runs Python only when the source begins with `#python`, and
+otherwise leaves the chip to behave exactly like vanilla.
 
 Your script runs **top to bottom every tick** (like the IC10 loop). Plain
 variables reset each tick; use `mem[...]` for anything that must persist.

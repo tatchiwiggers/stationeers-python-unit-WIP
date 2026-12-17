@@ -4,7 +4,7 @@
   <ModID>tatchiwiggers.pythonunit</ModID>
   <Author>tatchiwiggers</Author>
   <Version>0.1.0</Version>
-  <Description>Write Python on IC Housings. Any Integrated Circuit whose code starts with "#python" runs a built-in Python interpreter instead of IC10 MIPS: read and write device pins (d0.Pressure, d2.Setting = x), use if/while/for, math, and mem[...] for state that survives between ticks. Single player.</Description>
+  <Description>Adds a Python Unit: a buildable IC Housing (kit ItemKitPythonUnit) that runs Python instead of IC10 MIPS. You can also opt in on any regular IC Housing by starting its code with "#python". Read and write device pins (d0.Pressure, d2.Setting = x), use if/while/for, functions, math, and mem[...] for state that survives between ticks. Single player.</Description>
   <Tags>
     <Tag>Scripting</Tag>
   </Tags>
