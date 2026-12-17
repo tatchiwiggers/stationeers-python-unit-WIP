@@ -32,9 +32,8 @@ harmless if the mod isn't installed), then write Python:
 
 ```python
 #python
-# Solar tracker: aim panels on d2 at the sun read from the sensor on d0.
-v = d0.Vertical
-d2.Vertical = 90 - v
+# Solar tracker: aim the panel on d2 at the sun read by the sensor on d0.
+d2.Vertical = d0.Vertical
 d2.Horizontal = d0.Horizontal
 ```
 
@@ -56,8 +55,11 @@ d2.Horizontal = d0.Horizontal
 - `mem['key']` — a per-chip store that persists between ticks. Reading a key
   you haven't set yet gives `0`, so `mem['n'] = mem['n'] + 1` just works.
 - `slot(d0, 0, "Occupied")` — read a device's per-slot logic (IC10 `ls`).
+- `all("StructureSolarPanelDual").On = 1` — batch read/write every device of a
+  type on the data network (IC10 `sb`/`lb`); `count(...)` and `hash(...)` too.
 - Builtins: `abs min max round floor ceil trunc sqrt pow exp log sin cos tan
-  asin acos atan atan2 int float bool str debug print slot`, plus `pi` and `e`.
+  asin acos atan atan2 int float bool str debug print slot all batch count hash`,
+  plus `pi` and `e`.
   `debug(x)` (and its alias `print(x)`) print to the Player.log; `str(x)`
   converts a value to text (e.g. `print("charge " + str(d0.Ratio))`).
 

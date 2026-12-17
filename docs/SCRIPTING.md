@@ -271,8 +271,10 @@ debug("charge " + str(pct) + "%")
 - `debug(x)` and `print(x)` (they're the same) write to the game's **Player.log**:
   `%USERPROFILE%\AppData\LocalLow\Rocketwerkz\rocketstation\Player.log`. Each line appears as
   `[PythonUnit] <your text>`.
-- A **Python Unit never shows the red error light**. If the script has a problem, the error is written
-  to Player.log instead, e.g. `[PythonUnit] runtime error line 4: d2 is not connected`.
+- A Python Unit doesn't show the red light just for *being* Python — the inserted chip fails IC10
+  compilation, and the mod clears that error every tick. But a real problem in **your** script (a parse
+  error, or a runtime error like an unconnected pin) **does** turn the housing's error light on, and the
+  details are written to Player.log, e.g. `[PythonUnit] runtime error line 4: d2 is not connected`.
 - `str(x)` converts a number to text (`str(3.0)` → `"3"`), which you need to join text and numbers:
   `print("x = " + str(x))`.
 
