@@ -116,8 +116,11 @@ dotnet run -c Release --project tests\SmokeTest
 Runs the interpreter against sample scripts and checks the results.
 
 ## Caveats
-- The in-game IC editor will flag `#python` code as invalid IC10 (red) — that's
-  expected; the mod runs it anyway and clears the error each tick.
+- In the in-game IC editor, `#python` code is recognised and shown with Python
+  syntax highlighting (keywords, builtins, device pins, strings, numbers, comments)
+  instead of being painted red as invalid IC10. Keep `#python` as the first line so
+  the editor knows to treat the chip as Python (it edits a detached chip and can't
+  tell which housing it's in).
 - A practical Python **subset**, not full CPython: `def`/`class` are supported,
   but no `import`, no lists/dicts beyond `mem`, no f-strings. Enough for chip logic.
 - Single player. Not designed for multiplayer (could desync).
